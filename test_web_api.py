@@ -243,3 +243,82 @@ class WebApiTests(unittest.TestCase):
                 response = client.delete("/todos/abc")
         self.assertEqual(response.status_code, 422)
         mock_delete.assert_not_called()
+
+    def test_update_todo(self):
+        expected = {
+            "id": 3,
+            "content": "修改后的待办",
+            "status": "未完成",
+            "deadline": "2026-12-15",
+        }
+
+        with patch(
+            "web_api.database.update_todo",
+            return_value=expected,
+        ) as fake_update:
+            with TestClient(app) as client:
+                response = client.patch(
+                    "/todos/3",
+                    json={
+                        "content": "修改后的待办",
+                        "deadline": "2026-12-15",
+                    },
+                )
+
+        fake_update.assert_called_once_with(
+            todo_id=3,
+            content="修改后的待办",
+            deadline="2026-12-15",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), expected)
+
+    def test_update_todo_with_invalid_content(self):
+        with patch(
+            "web_api.database.update_todo",
+            side_effect=ValueError("待办内容不能为空"),
+        ) as fake_update:
+            with TestClient(app) as client:
+                response = client.patch(
+                    "/todos/3",
+                    json={
+                        "content": "",
+                        "deadline": "2026-12-15",
+                    },
+                )
+
+        fake_update.assert_called_once_with(
+            todo_id=3,
+            content="",
+            deadline="2026-12-15",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json(),
+            {"detail": "待办内容不能为空"},
+        )
+
+    def test_update_todo_without_deadline(self):
+        with patch("web_api.database.update_todo") as fake_update:
+            with TestClient(app) as client:
+                response = client.patch(
+                    "/todos/3",
+                    json={"content": "修改后的待办"},
+                )
+
+        self.assertEqual(response.status_code, 422)
+        fake_update.assert_not_called()
+
+    def test_update_todo_with_non_integer_id(self):
+        with patch("web_api.database.update_todo") as fake_update:
+            with TestClient(app) as client:
+                response = client.patch(
+                    "/todos/abc",
+                    json={
+                        "content": "修改后的待办",
+                        "deadline": "2026-12-15",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 422)
+        fake_update.assert_not_called()
