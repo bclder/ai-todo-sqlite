@@ -16,6 +16,21 @@
 
     <p id="add-message"></p>
 
+    <form id="edit-todo-form" hidden>
+        <h2>编辑待办</h2>
+        <p>
+            <label for="edit-content">待办内容：</label>
+            <input id="edit-content" type="text" required>
+        </p>
+        <p>
+            <label for="edit-deadline">截止日期：</label>
+            <input id="edit-deadline" type="date" required>
+        </p>
+        <button id="save-edit-button" type="submit">保存修改</button>
+        <button id="cancel-edit" type="button">取消</button>
+    </form>
+    <p id="edit-message"></p>
+
     <label for="status-filter">状态：</label>
     <select id="status-filter">
         <option value="">全部</option>
@@ -34,6 +49,14 @@
         const deadlineInput = document.getElementById("todo-deadline");
         const addMessage = document.getElementById("add-message");
         const addButton = document.getElementById("add-button");
+        const editForm = document.getElementById("edit-todo-form");
+        const editContent = document.getElementById("edit-content");
+        const editDeadline = document.getElementById("edit-deadline");
+        const cancelEditButton = document.getElementById("cancel-edit");
+        const saveEditButton = document.getElementById("save-edit-button");
+        const editMessage = document.getElementById("edit-message");
+
+        let editingTodoId = null;
         async function loadTodos() {
             const message = document.getElementById("message");
             const list = document.getElementById("todo-list");
@@ -107,6 +130,21 @@
                         });
                         item.appendChild(completeButton);
                     }
+                    const editButton = document.createElement("button");
+                    editButton.type = "button";
+                    editButton.textContent = "编辑";
+
+                    editButton.addEventListener("click", function () {
+                        if (saveEditButton.disabled) return;
+                        editMessage.textContent = "";
+                        editingTodoId = todo.id;
+                        editContent.value = todo.content;
+                        editDeadline.value = todo.deadline;
+                        editForm.hidden = false;
+                        editContent.focus();
+                    });
+
+                    item.appendChild(editButton);
 
                     const deleteButton = document.createElement("button");
                     deleteButton.type = "button";
@@ -218,6 +256,61 @@
                 console.error(error);
             } finally {
                 addButton.disabled = false;
+            }
+        });
+        cancelEditButton.addEventListener("click", function () {
+            if (saveEditButton.disabled) return;
+            editMessage.textContent = "";
+            editingTodoId = null;
+            editForm.reset();
+            editForm.hidden = true;
+        });
+        editForm.addEventListener("submit", async function (event) {
+            event.preventDefault();
+
+            if (editingTodoId === null || saveEditButton.disabled) {
+                return;
+            }
+
+            const todoId = editingTodoId;
+            const content = editContent.value;
+            const deadline = editDeadline.value;
+
+            saveEditButton.disabled = true;
+            cancelEditButton.disabled = true;
+            editContent.disabled = true;
+            editDeadline.disabled = true;
+            editMessage.textContent = "正在保存……";
+
+            try {
+                const response = await fetch(`/todos/${todoId}`, {
+                    method: "PATCH",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({content, deadline})
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    const errorMessage = typeof result.detail === "string"
+                        ? result.detail
+                        : "请检查输入内容";
+                    throw new Error(errorMessage);
+                }
+
+                editingTodoId = null;
+                editForm.reset();
+                editForm.hidden = true;
+                editMessage.textContent = `修改成功：${result.content}`;
+                await loadTodos();
+            } catch (error) {
+                editMessage.textContent = `修改失败：${error.message}`;
+                console.error(error);
+            } finally {
+                saveEditButton.disabled = false;
+                cancelEditButton.disabled = false;
+                editContent.disabled = false;
+                editDeadline.disabled = false;
             }
         });
 

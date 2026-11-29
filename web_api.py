@@ -10,6 +10,10 @@ class TodoCreate(BaseModel):
     content: str
     deadline: str
 
+class TodoUpdate(BaseModel):
+    content: str
+    deadline: str
+
 @app.get("/")
 def home():
     html_path = Path(__file__).resolve().parent / "static" / "index.html"
@@ -61,6 +65,20 @@ def complete_todo(todo_id: int):
 def delete_todo(todo_id: int):
     try:
         return database.delete_todo(todo_id=todo_id)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+@app.patch("/todos/{todo_id}")
+def update_todo(todo_id: int, todo: TodoUpdate):
+    try:
+        return database.update_todo(
+            todo_id=todo_id,
+            content=todo.content,
+            deadline=todo.deadline
+        )
     except ValueError as error:
         raise HTTPException(
             status_code=400,
