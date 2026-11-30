@@ -1,6 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>待办管理</title>
+    <style>
+    body {
+        max-width: 760px;
+        margin: 32px auto;
+        padding: 0 16px;
+        font-family: system-ui, sans-serif;
+        line-height: 1.6;
+        color: #243044;
+    }
+
+    h2 {
+        font-size: 20px;
+    }
+
+    form {
+        margin-bottom: 16px;
+        padding: 16px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+    }
+
+    form h2 {
+        margin-top: 0;
+    }
+
+    #edit-todo-form {
+        background-color: #fff8e8;
+    }
+
+    #todo-list li {
+        margin-bottom: 8px;
+        overflow-wrap: anywhere;
+    }
+
+    #todo-list button {
+        margin-left: 6px;
+    }
+</style>
+</head>
 <body>
     <h1>我的待办事项</h1>
     <form id="add-todo-form">
+        <h2>新增待办</h2>
         <p>
             <label for="todo-content">待办内容：</label>
             <input id="todo-content" type="text" required>
@@ -30,6 +76,7 @@
         <button id="cancel-edit" type="button">取消</button>
     </form>
     <p id="edit-message"></p>
+    <h2>待办列表</h2>
 
     <label for="status-filter">状态：</label>
     <select id="status-filter">
@@ -318,3 +365,4 @@
         loadTodos();
     </script>
 </body>
+</html>
