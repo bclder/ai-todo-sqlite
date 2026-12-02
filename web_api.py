@@ -3,6 +3,9 @@ from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 import database
+from ai_client import create_client
+from chat_context import create_messages
+from conversation import run_turn
 
 app = FastAPI()
 
@@ -13,6 +16,9 @@ class TodoCreate(BaseModel):
 class TodoUpdate(BaseModel):
     content: str
     deadline: str
+
+class ChatRequest(BaseModel):
+    question: str
 
 @app.get("/")
 def home():
@@ -50,6 +56,31 @@ def create_todo(todo: TodoCreate):
             status_code=400,
             detail=str(error)
         )
+
+@app.post("/chat")
+def chat(request: ChatRequest):
+    try:
+        client = create_client()
+    except ValueError as error:
+        raise HTTPException(status_code=503, detail="聊天服务未配置") from error
+
+    try:
+        messages = create_messages()
+        messages.append({"role": "user", "content": request.question})
+        result = run_turn(client, messages)
+
+        if result["status"] == "api_error":
+            raise HTTPException(
+                status_code=502,
+                detail="模型请求失败，请稍后再试。",
+            )
+
+        return {
+            "status": result["status"],
+            "answer": result["message"],
+        }
+    finally:
+        client.close()
 
 @app.post("/todos/{todo_id}/complete")
 def complete_todo(todo_id: int):

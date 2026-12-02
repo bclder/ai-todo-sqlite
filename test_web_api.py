@@ -322,3 +322,30 @@ class WebApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
         fake_update.assert_not_called()
+    def test_chat_returns_answer(self):
+        with patch("web_api.create_client") as fake_create_client:
+            with patch("web_api.run_turn", return_value={"status": "ok", "message": "模拟回答"}) as fake_run_turn:
+                with TestClient(app) as client:
+                    response = client.post("/chat", json={"question": "查看待办"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok", "answer": "模拟回答"})
+
+        fake_run_turn.assert_called_once()
+        ai_client, messages = fake_run_turn.call_args.args
+        self.assertIs(ai_client, fake_create_client.return_value)
+        self.assertEqual(messages[-1], {"role": "user", "content": "查看待办"})
+
+    def test_chat_returns_502_when_model_request_fails(self):
+        with patch("web_api.create_client"):
+            with patch("web_api.run_turn", return_value={
+                "status": "api_error",
+                "message": "模拟内部错误",
+            }):
+                with TestClient(app) as client:
+                    response = client.post("/chat", json={"question": "查看待办"})
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json(), {
+            "detail": "模型请求失败，请稍后再试。",
+        })
