@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>待办管理</title>
     <style>
+    #chat-message {
+        white-space: pre-wrap;
+    }
     body {
         max-width: 760px;
         margin: 32px auto;
@@ -87,6 +90,15 @@
     <button id="refresh-button" type="button">刷新待办</button>
     <p id="message">正在加载……</p>
     <ul id="todo-list"></ul>
+    <section>
+    <h2>问 AI 助手</h2>
+    <form id="chat-form">
+        <label for="chat-question">问题：</label>
+        <input id="chat-question" type="text" required>
+        <button id="chat-button" type="submit">发送</button>
+    </form>
+    <p id="chat-message"></p>
+    </section>
 
     <script>
         const refreshButton = document.getElementById("refresh-button");
@@ -102,6 +114,47 @@
         const cancelEditButton = document.getElementById("cancel-edit");
         const saveEditButton = document.getElementById("save-edit-button");
         const editMessage = document.getElementById("edit-message");
+        const chatForm = document.getElementById("chat-form");
+        const chatQuestion = document.getElementById("chat-question");
+        const chatButton = document.getElementById("chat-button");
+        const chatMessage = document.getElementById("chat-message");
+
+        chatForm.addEventListener("submit", async function (event) {
+            event.preventDefault();
+
+            const question = chatQuestion.value.trim();
+            if (!question) {
+                chatMessage.textContent = "请输入问题。";
+                return;
+            }
+
+            chatButton.disabled = true;
+            chatMessage.textContent = "正在等待回答……";
+
+            try {
+                const response = await fetch("/chat", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({question}),
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    chatMessage.textContent =
+                        typeof data.detail === "string" ? data.detail : "聊天请求失败。";
+                    return;
+                }
+
+                chatMessage.textContent = data.status === "limit_reached"
+                    ? `本轮已中止：${data.answer}`
+                    : data.answer;
+            } catch (error) {
+                chatMessage.textContent = "无法取得回答，请检查后端服务。";
+                console.error(error);
+            } finally {
+                chatButton.disabled = false;
+            }
+        });
 
         let editingTodoId = null;
         async function loadTodos() {

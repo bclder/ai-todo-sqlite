@@ -25,7 +25,7 @@ def run_turn(client, messages, max_api_calls=5):
                 "role": "assistant",
                 "content": error_message,
             })
-            return
+            return {"status": "api_error", "message": error_message}
 
         messages.append(message)
 
@@ -40,7 +40,7 @@ def run_turn(client, messages, max_api_calls=5):
                 })
         else:
             print("模型最终回答：", message.content)
-            return
+            return {"status": "ok", "message": message.content}
 
     print("本轮API调用次数达到上限，任务已停止")
     stop_message = (
@@ -52,3 +52,4 @@ def run_turn(client, messages, max_api_calls=5):
         "role": "assistant",
         "content": stop_message,
     })
+    return {"status": "limit_reached", "message": stop_message}

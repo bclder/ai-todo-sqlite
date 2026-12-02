@@ -28,7 +28,10 @@ class ConversationTests(unittest.TestCase):
         ]
 
         with patch("conversation.execute_tool_call") as fake_execute:
-            run_turn(client, messages)
+            answer = run_turn(client, messages)
+
+        self.assertEqual(answer["status"], "ok")
+        self.assertEqual(answer["message"], reply.content)
 
         # 只请求了一次模型
         client.chat.completions.create.assert_called_once()
@@ -96,7 +99,7 @@ class ConversationTests(unittest.TestCase):
             "conversation.execute_tool_call",
             return_value=tool_result,
         ) as fake_execute:
-            run_turn(client, messages)
+            answer = run_turn(client, messages)
 
         # 请求模型两次，执行工具一次
         self.assertEqual(
@@ -126,7 +129,8 @@ class ConversationTests(unittest.TestCase):
         # 最终回答也被保存到历史中
         self.assertEqual(len(messages), 4)
         self.assertEqual(messages[-1], final_reply)
-
+        self.assertEqual(answer["status"], "ok")
+        self.assertEqual(answer["message"], "找到一条：学习 Python。")
     def test_stop_at_api_call_limit(self):
         tool_call = SimpleNamespace(
             id="call_search",
@@ -158,7 +162,7 @@ class ConversationTests(unittest.TestCase):
             "conversation.execute_tool_call",
             return_value=tool_result,
         ) as fake_execute:
-            run_turn(client, messages, max_api_calls=2)
+            answer = run_turn(client, messages, max_api_calls=2)
 
         self.assertEqual(
             client.chat.completions.create.call_count, 2
@@ -168,6 +172,7 @@ class ConversationTests(unittest.TestCase):
         # 1 条用户消息 + 每轮各 1 条模型消息和工具结果
         self.assertEqual(len(messages), 6)
         self.assertEqual(messages[-1]["role"], "assistant")
+        self.assertIn("已达到请求次数上限", answer["message"])
     def test_continue_conversation_after_api_call_limit(self):
         tool_call = SimpleNamespace(
             id="call_search_next_turn",
@@ -314,7 +319,10 @@ class ConversationTests(unittest.TestCase):
         ]
 
         with patch("conversation.execute_tool_call") as fake_execute:
-            run_turn(client, messages)
+            answer = run_turn(client, messages)
+
+        self.assertEqual(answer["status"], "api_error")
+        self.assertEqual(answer["message"], "API请求失败：模拟连接失败")
 
         # 本轮请求一次后停止
         client.chat.completions.create.assert_called_once()
