@@ -29,6 +29,15 @@ def run_turn(client, messages, max_api_calls=5, *, allow_terminal_delete=False):
         if not allow_terminal_delete and message.tool_calls and any(
             call.function.name == "delete_todo" for call in message.tool_calls
         ):
+            if len(message.tool_calls) == 1:
+                try:
+                    arguments = json.loads(message.tool_calls[0].function.arguments)
+                except json.JSONDecodeError:
+                    arguments = None
+
+                todo_id = arguments.get("todo_id") if isinstance(arguments, dict) else None
+                if type(todo_id) is int and todo_id > 0:
+                    return {"status": "delete_requested", "todo_id": todo_id}
             notice = "未执行删除。请使用待办列表里的「删除」按钮确认。"
             messages.append({"role": "assistant", "content": notice})
             return {"status": "delete_blocked", "message": notice}
