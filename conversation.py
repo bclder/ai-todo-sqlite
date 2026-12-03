@@ -4,7 +4,7 @@ from tool_config import tools
 from tool_executor import execute_tool_call
 
 
-def run_turn(client, messages, max_api_calls=5):
+def run_turn(client, messages, max_api_calls=5, *, allow_terminal_delete=False):
     for api_calls in range(1, max_api_calls + 1):
         print("本轮API调用次数：", api_calls)
 
@@ -26,7 +26,12 @@ def run_turn(client, messages, max_api_calls=5):
                 "content": error_message,
             })
             return {"status": "api_error", "message": error_message}
-
+        if not allow_terminal_delete and message.tool_calls and any(
+            call.function.name == "delete_todo" for call in message.tool_calls
+        ):
+            notice = "未执行删除。请使用待办列表里的「删除」按钮确认。"
+            messages.append({"role": "assistant", "content": notice})
+            return {"status": "delete_blocked", "message": notice}
         messages.append(message)
 
         if message.tool_calls:

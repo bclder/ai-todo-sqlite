@@ -2,7 +2,7 @@ import unittest
 from fastapi.testclient import TestClient
 from web_api import app
 from unittest.mock import patch
-
+from types import SimpleNamespace
 class WebApiTests(unittest.TestCase):
     def test_health(self):
         with TestClient(app) as client:
@@ -348,4 +348,27 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json(), {
             "detail": "模型请求失败，请稍后再试。",
+        })
+    def test_chat_blocks_terminal_delete(self):
+        tool_call = SimpleNamespace(
+            id="call_delete_1",
+            function=SimpleNamespace(name="delete_todo", arguments='{"todo_id": 8}'),
+        )
+        reply = SimpleNamespace(content=None, tool_calls=[tool_call])
+
+        with patch("web_api.create_client") as fake_create_client:
+            model = fake_create_client.return_value.chat.completions.create
+            model.return_value = SimpleNamespace(
+                choices=[SimpleNamespace(message=reply)]
+            )
+
+            with patch("conversation.execute_tool_call") as fake_execute:
+                with TestClient(app) as client:
+                    response = client.post("/chat", json={"question": "删除第 8 条待办"})
+
+        fake_execute.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "status": "delete_blocked",
+            "answer": "未执行删除。请使用待办列表里的「删除」按钮确认。",
         })
