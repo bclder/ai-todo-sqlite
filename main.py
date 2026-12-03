@@ -33,4 +33,4 @@ while True:
         "content": question
     })
         
-    run_turn(client, messages, max_api_calls=MAX_API_CALLS)
+    run_turn(client, messages, max_api_calls=MAX_API_CALLS, allow_terminal_delete=True)
