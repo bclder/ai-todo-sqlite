@@ -363,12 +363,21 @@ class WebApiTests(unittest.TestCase):
             )
 
             with patch("conversation.execute_tool_call") as fake_execute:
-                with TestClient(app) as client:
+                with (
+                    patch("web_api.database.get_todo", return_value={
+                        "id": 8, "content": "买牛奶",
+                    }) as fake_get_todo,
+                    patch("web_api.database.delete_todo") as fake_delete,
+                    TestClient(app) as client,
+                ):
                     response = client.post("/chat", json={"question": "删除第 8 条待办"})
 
         fake_execute.assert_not_called()
         self.assertEqual(response.status_code, 200)
+        fake_get_todo.assert_called_once_with(todo_id=8)
+        fake_delete.assert_not_called()
         self.assertEqual(response.json(), {
-            "status": "delete_blocked",
-            "answer": "未执行删除。请使用待办列表里的「删除」按钮确认。",
+            "status": "delete_confirmation_required",
+            "answer": "准备删除 #8：买牛奶。尚未删除。",
+            "todo": {"id": 8, "content": "买牛奶"},
         })

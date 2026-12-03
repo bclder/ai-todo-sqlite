@@ -118,6 +118,16 @@
         const chatQuestion = document.getElementById("chat-question");
         const chatButton = document.getElementById("chat-button");
         const chatMessage = document.getElementById("chat-message");
+        async function requestTodoDeletion(todoId) {
+            const response = await fetch(`/todos/${todoId}`, {method: "DELETE"});
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    typeof result.detail === "string" ? result.detail : "无法删除该待办"
+                );
+            }
+        }
 
         chatForm.addEventListener("submit", async function (event) {
             event.preventDefault();
@@ -142,6 +152,26 @@
                 if (!response.ok) {
                     chatMessage.textContent =
                         typeof data.detail === "string" ? data.detail : "聊天请求失败。";
+                    return;
+                }
+                if (data.status === "delete_confirmation_required") {
+                    const todo = data.todo;
+                    const confirmed = window.confirm(
+                        `确定删除 #${todo.id}「${todo.content}」吗？删除后无法恢复。`
+                    );
+
+                    if (!confirmed) {
+                        chatMessage.textContent = "已取消删除。";
+                        return;
+                    }
+
+                    try {
+                        await requestTodoDeletion(todo.id);
+                        chatMessage.textContent = `已删除 #${todo.id}「${todo.content}」。`;
+                        await loadTodos();
+                    } catch (error) {
+                        chatMessage.textContent = `删除失败：${error.message}`;
+                    }
                     return;
                 }
 
@@ -267,21 +297,7 @@
                         deleteButton.textContent = "正在删除……";
 
                         try {
-                            const response = await fetch(`/todos/${todo.id}`, {
-                                method: "DELETE"
-                            });
-
-                            const result = await response.json();
-
-                            if (!response.ok) {
-                                const errorMessage =
-                                    typeof result.detail === "string"
-                                        ? result.detail
-                                        : "无法删除该待办";
-
-                                throw new Error(errorMessage);
-                            }
-
+                            await requestTodoDeletion(todo.id)
                             await loadTodos();
                         } catch (error) {
                             message.textContent = `删除失败：${error.message}`;

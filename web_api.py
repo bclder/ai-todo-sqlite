@@ -74,7 +74,20 @@ def chat(request: ChatRequest):
                 status_code=502,
                 detail="模型请求失败，请稍后再试。",
             )
+        if result["status"] == "delete_requested":
+            try:
+                todo = database.get_todo(todo_id=result["todo_id"])
+            except (ValueError, OverflowError) as error:
+                raise HTTPException(status_code=400, detail="待办编号无效。") from error
 
+            if todo is None:
+                raise HTTPException(status_code=404, detail="找不到要删除的待办。")
+
+            return {
+                "status": "delete_confirmation_required",
+                "answer": f"准备删除 #{todo['id']}：{todo['content']}。尚未删除。",
+                "todo": {"id": todo["id"], "content": todo["content"]},
+            }
         return {
             "status": result["status"],
             "answer": result["message"],
