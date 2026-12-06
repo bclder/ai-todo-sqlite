@@ -148,7 +148,9 @@
                     body: JSON.stringify({question}),
                 });
                 const data = await response.json();
-
+                if (data.todos_changed === true) {
+                    await loadTodos();
+                }
                 if (!response.ok) {
                     chatMessage.textContent =
                         typeof data.detail === "string" ? data.detail : "聊天请求失败。";
