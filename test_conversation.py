@@ -306,6 +306,33 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(sent_messages[2], expected_third_request)
         self.assertEqual(messages, expected_third_request + [final_reply])
 
+    def test_todos_changed_after_write_followed_by_api_failure(self):
+        for name in ("add_todo", "update_todo", "complete_todo"):
+            for success in (True, False):
+                with self.subTest(tool=name, success=success):
+                    tool_call = SimpleNamespace(
+                        id="call_write",
+                        function=SimpleNamespace(name=name, arguments="{}"),
+                    )
+                    reply = SimpleNamespace(content=None, tool_calls=[tool_call])
+                    client = Mock()
+                    client.chat.completions.create.side_effect = [
+                        SimpleNamespace(choices=[SimpleNamespace(message=reply)]),
+                        RuntimeError("模拟连接失败"),
+                    ]
+                    messages = [{"role": "user", "content": "更新待办"}]
+
+                    with patch(
+                        "conversation.execute_tool_call",
+                        return_value={"success": success},
+                    ) as fake_execute:
+                        result = run_turn(client, messages)
+
+                    fake_execute.assert_called_once_with(tool_call)
+                    self.assertEqual(client.chat.completions.create.call_count, 2)
+                    self.assertEqual(result["status"], "api_error")
+                    self.assertIs(result["todos_changed"], success)
+
     def test_api_failure_stops_turn(self):
         client = Mock()
 

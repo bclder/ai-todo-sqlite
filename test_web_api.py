@@ -324,12 +324,12 @@ class WebApiTests(unittest.TestCase):
         fake_update.assert_not_called()
     def test_chat_returns_answer(self):
         with patch("web_api.create_client") as fake_create_client:
-            with patch("web_api.run_turn", return_value={"status": "ok", "message": "模拟回答"}) as fake_run_turn:
+            with patch("web_api.run_turn", return_value={"status": "ok", "message": "模拟回答","todos_changed": True}) as fake_run_turn:
                 with TestClient(app) as client:
                     response = client.post("/chat", json={"question": "查看待办"})
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"status": "ok", "answer": "模拟回答"})
+        self.assertEqual(response.json(), {"status": "ok", "answer": "模拟回答","todos_changed": True})
 
         fake_run_turn.assert_called_once()
         ai_client, messages = fake_run_turn.call_args.args
@@ -341,6 +341,7 @@ class WebApiTests(unittest.TestCase):
             with patch("web_api.run_turn", return_value={
                 "status": "api_error",
                 "message": "模拟内部错误",
+                "todos_changed": True,
             }):
                 with TestClient(app) as client:
                     response = client.post("/chat", json={"question": "查看待办"})
@@ -348,6 +349,7 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json(), {
             "detail": "模型请求失败，请稍后再试。",
+            "todos_changed": True,
         })
     def test_chat_blocks_terminal_delete(self):
         tool_call = SimpleNamespace(
@@ -380,4 +382,5 @@ class WebApiTests(unittest.TestCase):
             "status": "delete_confirmation_required",
             "answer": "准备删除 #8：买牛奶。尚未删除。",
             "todo": {"id": 8, "content": "买牛奶"},
+            "todos_changed": False,
         })

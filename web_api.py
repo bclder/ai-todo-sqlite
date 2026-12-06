@@ -1,7 +1,7 @@
 from pathlib import Path
 from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 import database
 from ai_client import create_client
 from chat_context import create_messages
@@ -68,29 +68,40 @@ def chat(request: ChatRequest):
         messages = create_messages()
         messages.append({"role": "user", "content": request.question})
         result = run_turn(client, messages)
-
+        todos_changed = result["todos_changed"]
         if result["status"] == "api_error":
-            raise HTTPException(
+            return JSONResponse(
                 status_code=502,
-                detail="模型请求失败，请稍后再试。",
+                content={
+                    "detail": "模型请求失败，请稍后再试。",
+                    "todos_changed": todos_changed,
+                },
             )
         if result["status"] == "delete_requested":
             try:
                 todo = database.get_todo(todo_id=result["todo_id"])
-            except (ValueError, OverflowError) as error:
-                raise HTTPException(status_code=400, detail="待办编号无效。") from error
+            except (ValueError, OverflowError):
+                return JSONResponse(
+                    status_code=400,
+                    content={"detail": "待办编号无效。", "todos_changed": todos_changed},
+                )
 
             if todo is None:
-                raise HTTPException(status_code=404, detail="找不到要删除的待办。")
+                return JSONResponse(
+                    status_code=404,
+                    content={"detail": "找不到要删除的待办。", "todos_changed": todos_changed},
+                )
 
             return {
                 "status": "delete_confirmation_required",
                 "answer": f"准备删除 #{todo['id']}：{todo['content']}。尚未删除。",
                 "todo": {"id": todo["id"], "content": todo["content"]},
+                "todos_changed": todos_changed,
             }
         return {
             "status": result["status"],
             "answer": result["message"],
+            "todos_changed": todos_changed,
         }
     finally:
         client.close()
