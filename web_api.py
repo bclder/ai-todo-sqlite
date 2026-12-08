@@ -6,6 +6,7 @@ import database
 from ai_client import create_client
 from chat_context import create_messages
 from conversation import run_turn
+from uuid import UUID
 
 app = FastAPI()
 
@@ -19,6 +20,7 @@ class TodoUpdate(BaseModel):
 
 class ChatRequest(BaseModel):
     question: str
+    conversation_id: UUID | None = None
 
 @app.get("/")
 def home():
@@ -57,6 +59,18 @@ def create_todo(todo: TodoCreate):
             detail=str(error)
         )
 
+chat_histories: dict[UUID, list] = {}
+
+
+def get_chat_messages(conversation_id: UUID | None) -> list:
+    if conversation_id is None:
+        return create_messages()
+
+    if conversation_id not in chat_histories:
+        chat_histories[conversation_id] = create_messages()
+
+    return chat_histories[conversation_id]
+
 @app.post("/chat")
 def chat(request: ChatRequest):
     try:
@@ -65,7 +79,7 @@ def chat(request: ChatRequest):
         raise HTTPException(status_code=503, detail="聊天服务未配置") from error
 
     try:
-        messages = create_messages()
+        messages = get_chat_messages(request.conversation_id)  # 原来是 create_messages()
         messages.append({"role": "user", "content": request.question})
         result = run_turn(client, messages)
         todos_changed = result["todos_changed"]

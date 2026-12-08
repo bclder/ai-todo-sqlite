@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from web_api import app
 from unittest.mock import patch
 from types import SimpleNamespace
+from uuid import uuid4
 class WebApiTests(unittest.TestCase):
     def test_health(self):
         with TestClient(app) as client:
@@ -384,3 +385,47 @@ class WebApiTests(unittest.TestCase):
             "todo": {"id": 8, "content": "买牛奶"},
             "todos_changed": False,
         })
+    def test_chat_history_is_separate_for_each_conversation(self):
+        first_id = str(uuid4())
+        second_id = str(uuid4())
+        snapshots = []
+
+        def fake_run_turn(client, messages):
+            snapshots.append(messages.copy())
+            messages.append({"role": "assistant", "content": "收到"})
+            return {"status": "ok", "message": "收到", "todos_changed": False}
+
+        with patch("web_api.create_client"), patch(
+            "web_api.run_turn", side_effect=fake_run_turn
+        ):
+            with TestClient(app) as client:
+                for conversation_id, question in (
+                    (first_id, "记住代号蓝鲸"),
+                    (first_id, "我的代号是什么？"),
+                    (second_id, "我的代号是什么？"),
+                    (None, "记住单轮代号"),
+                    (None, "我的代号是什么？"),
+                ):
+                    payload = {"question": question}
+                    if conversation_id is not None:
+                        payload["conversation_id"] = conversation_id
+                    response = client.post(
+                        "/chat",
+                        json=payload,
+                    )
+                    self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(snapshots[1][1:], [
+            {"role": "user", "content": "记住代号蓝鲸"},
+            {"role": "assistant", "content": "收到"},
+            {"role": "user", "content": "我的代号是什么？"},
+        ])
+        self.assertEqual(snapshots[2][1:], [
+            {"role": "user", "content": "我的代号是什么？"},
+        ])
+        self.assertEqual(snapshots[3][1:], [
+            {"role": "user", "content": "记住单轮代号"},
+        ])
+        self.assertEqual(snapshots[4][1:], [
+            {"role": "user", "content": "我的代号是什么？"},
+        ])
