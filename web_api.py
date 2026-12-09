@@ -71,6 +71,20 @@ def get_chat_messages(conversation_id: UUID | None) -> list:
 
     return chat_histories[conversation_id]
 
+MAX_CHAT_TURNS = 6
+
+
+def trim_chat_history(messages: list) -> None:
+    turn_starts = [
+        i
+        for i, message in enumerate(messages)
+        if isinstance(message, dict) and message.get("role") == "user"
+    ]
+
+    if len(turn_starts) > MAX_CHAT_TURNS:
+        first_kept = turn_starts[-MAX_CHAT_TURNS]
+        del messages[1:first_kept]
+
 @app.post("/chat")
 def chat(request: ChatRequest):
     try:
@@ -82,6 +96,7 @@ def chat(request: ChatRequest):
         messages = get_chat_messages(request.conversation_id)  # 原来是 create_messages()
         messages.append({"role": "user", "content": request.question})
         result = run_turn(client, messages)
+        trim_chat_history(messages)
         todos_changed = result["todos_changed"]
         if result["status"] == "api_error":
             return JSONResponse(
