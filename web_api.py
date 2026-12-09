@@ -64,6 +64,7 @@ def create_todo(todo: TodoCreate):
 CHAT_IDLE_SECONDS = 30 * 60
 chat_histories: dict[UUID, tuple[list, float]] = {}
 chat_histories_lock = Lock()
+active_chat_ids: set[UUID] = set()
 
 def get_chat_messages(conversation_id: UUID | None) -> list:
     if conversation_id is None:
@@ -75,6 +76,7 @@ def get_chat_messages(conversation_id: UUID | None) -> list:
             session_id
             for session_id, (_, last_seen) in chat_histories.items()
             if now - last_seen >= CHAT_IDLE_SECONDS
+            and (session_id == conversation_id or session_id not in active_chat_ids)
         ]
         for session_id in expired_ids:
             del chat_histories[session_id]
@@ -108,8 +110,19 @@ def chat(request: ChatRequest):
     except ValueError as error:
         raise HTTPException(status_code=503, detail="聊天服务未配置") from error
 
+    claimed = False
     try:
-        messages = get_chat_messages(request.conversation_id)  # 原来是 create_messages()
+        conversation_id = request.conversation_id
+        if conversation_id is not None:
+            with chat_histories_lock:
+                if conversation_id in active_chat_ids:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="上一条消息还在处理，请稍后再试。",
+                    )
+                active_chat_ids.add(conversation_id)
+                claimed = True
+        messages = get_chat_messages(request.conversation_id)
         messages.append({"role": "user", "content": request.question})
         result = run_turn(client, messages)
         trim_chat_history(messages)
@@ -149,6 +162,9 @@ def chat(request: ChatRequest):
             "todos_changed": todos_changed,
         }
     finally:
+        if claimed:
+            with chat_histories_lock:
+                active_chat_ids.remove(conversation_id)
         client.close()
 
 @app.post("/todos/{todo_id}/complete")
