@@ -1,6 +1,6 @@
 import unittest
 from fastapi.testclient import TestClient
-from web_api import app, trim_chat_history
+from web_api import app, trim_chat_history,get_chat_messages
 from unittest.mock import patch
 from types import SimpleNamespace
 from uuid import uuid4
@@ -453,3 +453,20 @@ class WebApiTests(unittest.TestCase):
 
         self.assertEqual(messages, expected)
         self.assertIs(messages[0], system)
+
+    def test_get_chat_messages_removes_idle_conversations(self):
+        id_a, id_b = uuid4(), uuid4()
+        histories = {}
+
+        with patch("web_api.chat_histories", histories), patch(
+            "web_api.monotonic", side_effect=[0, 900, 1800, 2700, 2700]
+        ):
+            messages_a = get_chat_messages(id_a)                 # 第 0 分钟：创建 A
+            self.assertIs(get_chat_messages(id_a), messages_a)   # 第 15 分钟：A 续期
+
+            messages_b = get_chat_messages(id_b)                 # 第 30 分钟：创建 B
+            self.assertIn(id_a, histories)                      # A 只闲置了 15 分钟
+
+            self.assertIs(get_chat_messages(id_b), messages_b)   # 第 45 分钟：B 触发清理
+            self.assertNotIn(id_a, histories)                   # A 恰好闲置满 30 分钟
+            self.assertIsNot(get_chat_messages(id_a), messages_a)  # A 再来，创建新列表

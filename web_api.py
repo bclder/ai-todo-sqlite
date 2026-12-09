@@ -7,6 +7,8 @@ from ai_client import create_client
 from chat_context import create_messages
 from conversation import run_turn
 from uuid import UUID
+from threading import Lock
+from time import monotonic
 
 app = FastAPI()
 
@@ -59,17 +61,31 @@ def create_todo(todo: TodoCreate):
             detail=str(error)
         )
 
-chat_histories: dict[UUID, list] = {}
-
+CHAT_IDLE_SECONDS = 30 * 60
+chat_histories: dict[UUID, tuple[list, float]] = {}
+chat_histories_lock = Lock()
 
 def get_chat_messages(conversation_id: UUID | None) -> list:
     if conversation_id is None:
         return create_messages()
 
-    if conversation_id not in chat_histories:
-        chat_histories[conversation_id] = create_messages()
+    with chat_histories_lock:
+        now = monotonic()
+        expired_ids = [
+            session_id
+            for session_id, (_, last_seen) in chat_histories.items()
+            if now - last_seen >= CHAT_IDLE_SECONDS
+        ]
+        for session_id in expired_ids:
+            del chat_histories[session_id]
 
-    return chat_histories[conversation_id]
+        if conversation_id in chat_histories:
+            messages, _ = chat_histories[conversation_id]
+        else:
+            messages = create_messages()
+
+        chat_histories[conversation_id] = (messages, now)
+        return messages
 
 MAX_CHAT_TURNS = 6
 
