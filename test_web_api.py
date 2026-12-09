@@ -1,6 +1,6 @@
 import unittest
 from fastapi.testclient import TestClient
-from web_api import app
+from web_api import app, trim_chat_history
 from unittest.mock import patch
 from types import SimpleNamespace
 from uuid import uuid4
@@ -429,3 +429,27 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(snapshots[4][1:], [
             {"role": "user", "content": "我的代号是什么？"},
         ])
+
+    def test_trim_chat_history_keeps_whole_turns(self):
+        system = {"role": "system", "content": "系统提示"}
+        turns = [
+            [
+                {"role": "user", "content": f"问题 {i}"},
+                {"role": "assistant", "tool_calls": [{"id": f"call_{i}"}]},
+                {"role": "tool", "tool_call_id": f"call_{i}", "content": "执行成功"},
+                {"role": "assistant", "content": f"回答 {i}"},
+            ]
+            for i in range(1, 8)
+        ]
+        messages = [system]
+        for turn in turns:
+            messages.extend(turn)
+
+        trim_chat_history(messages)
+
+        expected = [system]
+        for turn in turns[1:]:
+            expected.extend(turn)
+
+        self.assertEqual(messages, expected)
+        self.assertIs(messages[0], system)
