@@ -4,6 +4,8 @@ from web_api import app, trim_chat_history,get_chat_messages
 from unittest.mock import patch
 from types import SimpleNamespace
 from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 class WebApiTests(unittest.TestCase):
     def test_health(self):
         with TestClient(app) as client:
@@ -470,3 +472,70 @@ class WebApiTests(unittest.TestCase):
             self.assertIs(get_chat_messages(id_b), messages_b)   # 第 45 分钟：B 触发清理
             self.assertNotIn(id_a, histories)                   # A 恰好闲置满 30 分钟
             self.assertIsNot(get_chat_messages(id_a), messages_a)  # A 再来，创建新列表
+    def test_chat_rejects_overlapping_requests_for_same_id(self):
+        conversation_id = str(uuid4())
+        started = Event()
+        release = Event()
+        first_messages = []
+
+        def fake_run_turn(client, messages):
+            if messages[-1]["content"] == "第一条":
+                first_messages.append(messages)
+                started.set()
+                if not release.wait(timeout=10):
+                    raise TimeoutError("测试没有放行第一条请求")
+            return {"status": "ok", "message": "收到", "todos_changed": False}
+
+        with patch("web_api.create_client"), patch(
+            "web_api.run_turn", side_effect=fake_run_turn
+        ):
+            with TestClient(app) as first_client, TestClient(app) as client:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    first = pool.submit(first_client.post, "/chat", json={
+                        "question": "第一条",
+                        "conversation_id": conversation_id,
+                    })
+
+                    try:
+                        self.assertTrue(started.wait(timeout=10))
+                        same_id = {"question": "再发一条", "conversation_id": conversation_id}
+                        self.assertEqual(client.post("/chat", json=same_id).status_code, 409)
+                        self.assertEqual(client.post("/chat", json=same_id).status_code, 409)
+                        self.assertEqual(first_messages[0][1:], [
+                            {"role": "user", "content": "第一条"},
+                        ])
+                        other_id = {"question": "另一会话", "conversation_id": str(uuid4())}
+                        self.assertEqual(client.post("/chat", json=other_id).status_code, 200)
+                    finally:
+                        release.set()
+
+                    self.assertEqual(first.result(timeout=10).status_code, 200)
+                    self.assertEqual(client.post("/chat", json=same_id).status_code, 200)
+    def test_chat_releases_session_after_exception(self):
+        conversation_id = str(uuid4())
+        payload = {"question": "测试异常后重试", "conversation_id": conversation_id}
+        with patch("web_api.create_client"), patch(
+            "web_api.run_turn",
+            side_effect=[
+                RuntimeError("模拟意外异常"),
+                {"status": "ok", "message": "收到", "todos_changed": False},
+            ],
+        ):
+            with TestClient(app, raise_server_exceptions=False) as client:
+                self.assertEqual(client.post("/chat", json=payload).status_code, 500)
+                self.assertEqual(client.post("/chat", json=payload).status_code, 200)
+
+    def test_chat_cleanup_keeps_other_active_conversations(self):
+        current_id, other_id = uuid4(), uuid4()
+        old_current = [{"role": "user", "content": "旧消息"}]
+        other_messages = [{"role": "user", "content": "处理中"}]
+        histories = {
+            current_id: (old_current, 0),
+            other_id: (other_messages, 0),
+        }
+
+        with patch("web_api.chat_histories", histories), patch(
+            "web_api.active_chat_ids", {current_id, other_id}
+        ), patch("web_api.monotonic", return_value=1800):
+            self.assertIsNot(get_chat_messages(current_id), old_current)
+            self.assertIs(histories[other_id][0], other_messages)
