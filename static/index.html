@@ -96,6 +96,7 @@
         <label for="chat-question">问题：</label>
         <input id="chat-question" type="text" required>
         <button id="chat-button" type="submit">发送</button>
+        <button id="new-chat-button" type="button">新建对话</button>
     </form>
     <ol id="chat-history" aria-label="聊天记录"></ol>
     <p id="chat-message"></p>
@@ -136,7 +137,16 @@
                 );
             }
         }
-        const conversationId = crypto.randomUUID();
+        const newChatButton = document.getElementById("new-chat-button");
+        let conversationId = crypto.randomUUID();
+
+        newChatButton.addEventListener("click", function () {
+            conversationId = crypto.randomUUID();
+            chatHistory.replaceChildren();
+            chatMessage.textContent = "";
+            chatQuestion.value = "";
+            chatQuestion.focus();
+        });
 
         chatForm.addEventListener("submit", async function (event) {
             event.preventDefault();
@@ -149,6 +159,7 @@
             appendChatEntry("你", question);
 
             chatButton.disabled = true;
+            newChatButton.disabled = true;
             chatMessage.textContent = "正在等待回答……";
 
             try {
@@ -199,6 +210,7 @@
             } finally {
                 chatMessage.textContent = "";
                 chatButton.disabled = false;
+                newChatButton.disabled = false;
             }
         });
 
