@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>待办管理</title>
     <style>
-    #chat-message {
+    #chat-message, #chat-history li {
         white-space: pre-wrap;
     }
     body {
@@ -97,6 +97,7 @@
         <input id="chat-question" type="text" required>
         <button id="chat-button" type="submit">发送</button>
     </form>
+    <ol id="chat-history" aria-label="聊天记录"></ol>
     <p id="chat-message"></p>
     </section>
 
@@ -118,6 +119,13 @@
         const chatQuestion = document.getElementById("chat-question");
         const chatButton = document.getElementById("chat-button");
         const chatMessage = document.getElementById("chat-message");
+        const chatHistory = document.getElementById("chat-history");
+
+        function appendChatEntry(speaker, text) {
+            const item = document.createElement("li");
+            item.textContent = `${speaker}：${text}`;
+            chatHistory.appendChild(item);
+        }
         async function requestTodoDeletion(todoId) {
             const response = await fetch(`/todos/${todoId}`, {method: "DELETE"});
             const result = await response.json();
@@ -138,6 +146,7 @@
                 chatMessage.textContent = "请输入问题。";
                 return;
             }
+            appendChatEntry("你", question);
 
             chatButton.disabled = true;
             chatMessage.textContent = "正在等待回答……";
@@ -156,8 +165,7 @@
                     await loadTodos();
                 }
                 if (!response.ok) {
-                    chatMessage.textContent =
-                        typeof data.detail === "string" ? data.detail : "聊天请求失败。";
+                    appendChatEntry("提示", typeof data.detail === "string" ? data.detail : "聊天请求失败。");
                     return;
                 }
                 if (data.status === "delete_confirmation_required") {
@@ -167,27 +175,29 @@
                     );
 
                     if (!confirmed) {
-                        chatMessage.textContent = "已取消删除。";
+                        appendChatEntry("提示", "已取消删除。");
                         return;
                     }
 
                     try {
                         await requestTodoDeletion(todo.id);
-                        chatMessage.textContent = `已删除 #${todo.id}「${todo.content}」。`;
+                        appendChatEntry("提示", `已删除 #${todo.id}「${todo.content}」。`);
                         await loadTodos();
                     } catch (error) {
-                        chatMessage.textContent = `删除失败：${error.message}`;
+                        appendChatEntry("提示", `删除失败：${error.message}`);
                     }
                     return;
                 }
 
-                chatMessage.textContent = data.status === "limit_reached"
+                const answer = data.status === "limit_reached"
                     ? `本轮已中止：${data.answer}`
                     : data.answer;
+                appendChatEntry("助手", answer);
             } catch (error) {
-                chatMessage.textContent = "无法取得回答，请检查后端服务。";
+                appendChatEntry("提示", "无法取得回答，请检查后端服务。");
                 console.error(error);
             } finally {
+                chatMessage.textContent = "";
                 chatButton.disabled = false;
             }
         });
