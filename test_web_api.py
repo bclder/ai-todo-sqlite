@@ -6,7 +6,20 @@ from types import SimpleNamespace
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import database
+
+
 class WebApiTests(unittest.TestCase):
+    def setUp(self):
+        temp_dir = TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.addCleanup(setattr, database, "DATA_FILE", database.DATA_FILE)
+
+        database.DATA_FILE = Path(temp_dir.name) / "test_todos.db"
+        database.create_database()
+
     def test_health(self):
         with TestClient(app) as client:
             response = client.get("/health")
@@ -539,3 +552,21 @@ class WebApiTests(unittest.TestCase):
         ), patch("web_api.monotonic", return_value=1800):
             self.assertIsNot(get_chat_messages(current_id), old_current)
             self.assertIs(histories[other_id][0], other_messages)
+
+    def test_add_twice(self):
+        payload = {"content": "核对物料表", "deadline": "2027-03-01"}
+        with TestClient(app) as client:
+            response_1 = client.post("/todos", json=payload)
+            response_2 = client.post("/todos", json=payload)
+            response = client.get("/todos")
+
+        self.assertEqual(response_1.status_code, 201)
+        self.assertEqual(response_2.status_code, 201)
+        expected = {**payload, "status": "未完成"}
+        self.assertEqual(response_1.json(), {**expected, "id": 1})
+        self.assertEqual(response_2.json(), {**expected, "id": 2})
+
+        self.assertEqual(response.status_code, 200)
+        todos = response.json()
+        self.assertIsInstance(todos, list)
+        self.assertEqual(len(todos), 2)
