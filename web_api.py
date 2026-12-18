@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
@@ -10,11 +11,19 @@ from uuid import UUID
 from threading import Lock
 from time import monotonic
 
-app = FastAPI()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    database.create_database()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 class TodoCreate(BaseModel):
     content: str
     deadline: str
+    request_id: UUID | None = None
 
 class TodoUpdate(BaseModel):
     content: str
@@ -53,13 +62,20 @@ def create_todo(todo: TodoCreate):
     try:
         return database.add_todo(
             content=todo.content,
-            deadline=todo.deadline
+            deadline=todo.deadline,
+            request_id=todo.request_id
         )
     except ValueError as error:
         raise HTTPException(
             status_code=400,
             detail=str(error)
         )
+    except database.RequestIdConflictError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
+
 
 CHAT_IDLE_SECONDS = 30 * 60
 chat_histories: dict[UUID, tuple[list, float]] = {}
