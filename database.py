@@ -3,6 +3,10 @@ from pathlib import Path
 from datetime import date, datetime
 
 
+class RequestIdConflictError(Exception):
+    pass
+
+
 DATA_FILE = Path(__file__).with_name("todos.db")
 def _validate_content(content):
     if not isinstance(content, str) or not content.strip():
@@ -45,6 +49,16 @@ def create_database():
             )
         """
         )
+        cursor.execute(
+        """
+            CREATE TABLE IF NOT EXISTS request_todos (
+            request_id TEXT NOT NULL UNIQUE,
+            content TEXT NOT NULL,
+            deadline TEXT NOT NULL,
+            todo_id INTEGER NOT NULL
+            )
+        """
+        )
         conn.commit()
         
     except Exception:
@@ -55,12 +69,32 @@ def create_database():
         cursor.close()
         conn.close()
 
-def add_todo(content, deadline):
+def add_todo(content, deadline, request_id=None):
     content = _validate_content(content)
     deadline = _validate_deadline(deadline)
     conn = get_connection()
     cursor = conn.cursor()
     try:
+        if request_id is not None:
+            request_id = str(request_id)
+            cursor.execute(
+                """
+                SELECT content, deadline, todo_id
+                FROM request_todos
+                WHERE request_id = ?
+                """,
+                (request_id,)
+            )
+            row = cursor.fetchone()
+            if row is not None:
+                if row["content"] != content or row["deadline"] != deadline:
+                    raise RequestIdConflictError("请求不一致")
+                return {
+                    "id": row["todo_id"],
+                    "content": row["content"],
+                    "status": "未完成",
+                    "deadline": row["deadline"]
+                }
         cursor.execute(
             """
             INSERT INTO todos (content, status, deadline)
@@ -69,6 +103,14 @@ def add_todo(content, deadline):
             (content, "未完成", deadline)
         )
         todo_id = cursor.lastrowid
+        if request_id is not None:
+            cursor.execute(
+                """
+                INSERT INTO request_todos (request_id, content, deadline, todo_id)
+                VALUES (?, ?, ?, ?)
+                """,
+                (request_id, content, deadline, todo_id)
+            )
         conn.commit()
     except Exception:
         conn.rollback()

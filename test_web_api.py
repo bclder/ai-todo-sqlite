@@ -18,7 +18,6 @@ class WebApiTests(unittest.TestCase):
         self.addCleanup(setattr, database, "DATA_FILE", database.DATA_FILE)
 
         database.DATA_FILE = Path(temp_dir.name) / "test_todos.db"
-        database.create_database()
 
     def test_health(self):
         with TestClient(app) as client:
@@ -134,7 +133,8 @@ class WebApiTests(unittest.TestCase):
             self.assertEqual(response.json(), expected)
             fake_add.assert_called_once_with(
                 content="学习 POST 请求",
-                deadline="2026-12-01"
+                deadline="2026-12-01",
+                request_id=None
             )
 
     def test_create_todo_with_invalid_content(self):
@@ -160,7 +160,8 @@ class WebApiTests(unittest.TestCase):
             )
             fake_add.assert_called_once_with(
                 content="",
-                deadline="2026-12-01"
+                deadline="2026-12-01",
+                request_id=None
             )
 
     def test_create_todo_without_deadline(self):
@@ -570,3 +571,57 @@ class WebApiTests(unittest.TestCase):
         todos = response.json()
         self.assertIsInstance(todos, list)
         self.assertEqual(len(todos), 2)
+
+    def test_add_twice_with_request_id(self):
+        payload = {
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "request_id": "550e8400-e29b-41d4-a716-446655440000",
+        }
+        with TestClient(app) as client:
+            response_1 = client.post("/todos", json=payload)
+            response_1_get = client.get("/todos")
+            response_2 = client.post("/todos", json=payload)
+            response_2_get = client.get("/todos")
+
+        expected = {
+            "id": 1,
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "status": "未完成",
+        }
+        self.assertEqual(response_1.status_code, 201)
+        self.assertEqual(response_2.status_code, 201)
+        self.assertEqual(response_1_get.status_code, 200)
+        self.assertEqual(response_2_get.status_code, 200)
+        self.assertEqual(response_1_get.json(), [expected])
+        self.assertEqual(response_2_get.json(), [expected])
+        self.assertEqual(response_1.json(), expected)
+        self.assertEqual(response_2.json(), expected)
+
+    def test_add_twice_with_request_id_and_different_content(self):
+        payload_1 = {
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "request_id": "550e8400-e29b-41d4-a716-446655440000",
+        }
+        payload_2 = {**payload_1, "content": "修改设计图"}
+        with TestClient(app) as client:
+            response_1 = client.post("/todos", json=payload_1)
+            response_1_get = client.get("/todos")
+            response_2 = client.post("/todos", json=payload_2)
+            response_2_get = client.get("/todos")
+
+        expected = {
+            "id": 1,
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "status": "未完成",
+        }
+        self.assertEqual(response_1.status_code, 201)
+        self.assertEqual(response_2.status_code, 409)
+        self.assertEqual(response_1_get.status_code, 200)
+        self.assertEqual(response_2_get.status_code, 200)
+        self.assertEqual(response_1_get.json(), [expected])
+        self.assertEqual(response_2_get.json(), [expected])
+        self.assertEqual(response_1.json(), expected)
