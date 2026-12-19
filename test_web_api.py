@@ -625,3 +625,53 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response_1_get.json(), [expected])
         self.assertEqual(response_2_get.json(), [expected])
         self.assertEqual(response_1.json(), expected)
+
+    def test_retry_with_surrounding_spaces(self):
+        payload = {
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "request_id": "550e8400-e29b-41d4-a716-446655440000",
+        }
+        retry_payload = {**payload, "content": " 核对物料表 "}
+
+        def get_request_records():
+            conn = database.get_connection()
+            cursor = conn.cursor()
+            try:
+                cursor.execute(
+                    """
+                    SELECT request_id, content, deadline, todo_id
+                    FROM request_todos
+                    """
+                )
+                return [dict(row) for row in cursor.fetchall()]
+            finally:
+                cursor.close()
+                conn.close()
+
+        with TestClient(app) as client:
+            response_1 = client.post("/todos", json=payload)
+            response_1_get = client.get("/todos")
+            records_after_create = get_request_records()
+            response_2 = client.post("/todos", json=retry_payload)
+            response_2_get = client.get("/todos")
+            records_after_retry = get_request_records()
+
+        expected = {
+            "id": 1,
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "status": "未完成",
+        }
+        expected_records = [{**payload, "todo_id": 1}]
+
+        self.assertEqual(response_1.status_code, 201)
+        self.assertEqual(response_2.status_code, 201)
+        self.assertEqual(response_1_get.status_code, 200)
+        self.assertEqual(response_2_get.status_code, 200)
+        self.assertEqual(response_1_get.json(), [expected])
+        self.assertEqual(response_2_get.json(), [expected])
+        self.assertEqual(response_1.json(), expected)
+        self.assertEqual(response_2.json(), expected)
+        self.assertEqual(records_after_create, expected_records)
+        self.assertEqual(records_after_retry, expected_records)
