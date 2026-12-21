@@ -626,6 +626,21 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response_2_get.json(), [expected])
         self.assertEqual(response_1.json(), expected)
 
+    def _get_request_records(self):
+        conn = database.get_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT request_id, content, deadline, todo_id
+                FROM request_todos
+                """
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+            conn.close()
+
     def test_retry_with_surrounding_spaces(self):
         payload = {
             "content": "核对物料表",
@@ -634,28 +649,13 @@ class WebApiTests(unittest.TestCase):
         }
         retry_payload = {**payload, "content": " 核对物料表 "}
 
-        def get_request_records():
-            conn = database.get_connection()
-            cursor = conn.cursor()
-            try:
-                cursor.execute(
-                    """
-                    SELECT request_id, content, deadline, todo_id
-                    FROM request_todos
-                    """
-                )
-                return [dict(row) for row in cursor.fetchall()]
-            finally:
-                cursor.close()
-                conn.close()
-
         with TestClient(app) as client:
             response_1 = client.post("/todos", json=payload)
             response_1_get = client.get("/todos")
-            records_after_create = get_request_records()
+            records_after_create = self._get_request_records()
             response_2 = client.post("/todos", json=retry_payload)
             response_2_get = client.get("/todos")
-            records_after_retry = get_request_records()
+            records_after_retry = self._get_request_records()
 
         expected = {
             "id": 1,
@@ -675,3 +675,51 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response_2.json(), expected)
         self.assertEqual(records_after_create, expected_records)
         self.assertEqual(records_after_retry, expected_records)
+
+    def test_retry_first_request_after_second_request_with_same_content(self):
+        payload_a = {
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "request_id": "550e8400-e29b-41d4-a716-446655440000",
+        }
+        payload_b = {**payload_a, "request_id": "550e8400-e29b-41d4-a716-446655440001"}
+
+        with TestClient(app) as client:
+            response_1 = client.post("/todos", json=payload_a)
+            response_1_get = client.get("/todos")
+            records_1 = self._get_request_records()
+            response_2 = client.post("/todos", json=payload_b)
+            response_2_get = client.get("/todos")
+            records_2 = self._get_request_records()
+            response_3 = client.post("/todos", json=payload_a)
+            response_3_get = client.get("/todos")
+            records_3 = self._get_request_records()
+
+        expected_1 = {
+            "id": 1,
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "status": "未完成",
+        }
+        expected_2 = {**expected_1, "id": 2}
+        expected_records_1 = [{**payload_a, "todo_id": 1}]
+        expected_records_2 = [
+            {**payload_a, "todo_id": 1},
+            {**payload_b, "todo_id": 2},
+        ]
+
+        self.assertEqual(response_1.status_code, 201)
+        self.assertEqual(response_2.status_code, 201)
+        self.assertEqual(response_3.status_code, 201)
+        self.assertEqual(response_1_get.status_code, 200)
+        self.assertEqual(response_2_get.status_code, 200)
+        self.assertEqual(response_3_get.status_code, 200)
+        self.assertEqual(response_1_get.json(), [expected_1])
+        self.assertCountEqual(response_2_get.json(), [expected_1, expected_2])
+        self.assertCountEqual(response_3_get.json(), [expected_1, expected_2])
+        self.assertEqual(response_1.json(), expected_1)
+        self.assertEqual(response_2.json(), expected_2)
+        self.assertEqual(response_3.json(), expected_1)
+        self.assertEqual(records_1, expected_records_1)
+        self.assertCountEqual(records_2, expected_records_2)
+        self.assertCountEqual(records_3, expected_records_2)

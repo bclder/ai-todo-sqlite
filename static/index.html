@@ -121,6 +121,7 @@
         const chatButton = document.getElementById("chat-button");
         const chatMessage = document.getElementById("chat-message");
         const chatHistory = document.getElementById("chat-history");
+        let pendingRequest = null;
 
         function appendChatEntry(speaker, text) {
             const item = document.createElement("li");
@@ -362,8 +363,19 @@
                 return;
             }
 
-            const content = contentInput.value;
+            const content = contentInput.value.trim();
             const deadline = deadlineInput.value;
+            if (
+                pendingRequest === null ||
+                pendingRequest.content !== content ||
+                pendingRequest.deadline !== deadline
+            ) {
+                pendingRequest = {
+                    request_id: crypto.randomUUID(),
+                    content: content,
+                    deadline: deadline
+                };
+            }
 
             addButton.disabled = true;
             addMessage.textContent = "正在添加……";
@@ -374,10 +386,7 @@
                     headers: {
                         "Content-Type": "application/json"
                     },
-                    body: JSON.stringify({
-                        content: content,
-                        deadline: deadline
-                    })
+                    body: JSON.stringify(pendingRequest)
                 });
 
                 const result = await response.json();
@@ -393,7 +402,7 @@
 
                 addMessage.textContent = `添加成功：${result.content}`;
                 addForm.reset();
-
+                pendingRequest = null;
                 await loadTodos();
             } catch (error) {
                 addMessage.textContent = `添加失败：${error.message}`;
