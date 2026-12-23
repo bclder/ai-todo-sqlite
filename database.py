@@ -69,6 +69,29 @@ def create_database():
         cursor.close()
         conn.close()
 
+
+def _get_existing_request(cursor, request_id, content, deadline):
+    cursor.execute(
+        """
+        SELECT content, deadline, todo_id
+        FROM request_todos
+        WHERE request_id = ?
+        """,
+        (request_id,)
+    )
+    row = cursor.fetchone()
+    if row is None:
+        return None
+    if row["content"] != content or row["deadline"] != deadline:
+        raise RequestIdConflictError("请求不一致")
+    return {
+        "id": row["todo_id"],
+        "content": row["content"],
+        "status": "未完成",
+        "deadline": row["deadline"],
+    }
+
+
 def add_todo(content, deadline, request_id=None):
     content = _validate_content(content)
     deadline = _validate_deadline(deadline)
@@ -77,24 +100,9 @@ def add_todo(content, deadline, request_id=None):
     try:
         if request_id is not None:
             request_id = str(request_id)
-            cursor.execute(
-                """
-                SELECT content, deadline, todo_id
-                FROM request_todos
-                WHERE request_id = ?
-                """,
-                (request_id,)
-            )
-            row = cursor.fetchone()
-            if row is not None:
-                if row["content"] != content or row["deadline"] != deadline:
-                    raise RequestIdConflictError("请求不一致")
-                return {
-                    "id": row["todo_id"],
-                    "content": row["content"],
-                    "status": "未完成",
-                    "deadline": row["deadline"]
-                }
+            result = _get_existing_request(cursor, request_id, content, deadline)
+            if result is not None:
+                return result
         cursor.execute(
             """
             INSERT INTO todos (content, status, deadline)
@@ -108,9 +116,17 @@ def add_todo(content, deadline, request_id=None):
                 """
                 INSERT INTO request_todos (request_id, content, deadline, todo_id)
                 VALUES (?, ?, ?, ?)
+                ON CONFLICT(request_id) DO NOTHING
                 """,
                 (request_id, content, deadline, todo_id)
             )
+            if cursor.rowcount == 0:
+                # 其他请求已占用该编号，先撤销本次新增的待办，再读取首次结果。
+                conn.rollback()
+                result = _get_existing_request(cursor, request_id, content, deadline)
+                if result is None:
+                    raise RuntimeError("请求冲突后未找到对应记录")
+                return result
         conn.commit()
     except Exception:
         conn.rollback()

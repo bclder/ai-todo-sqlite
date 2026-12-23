@@ -1,26 +1,24 @@
+import sqlite3
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date
-from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, current_thread
+from unittest.mock import patch
+from uuid import UUID
 
 import database
 
 
 class DatabaseTests(unittest.TestCase):
-
     def setUp(self):
-        self.original_data_file = database.DATA_FILE
-        self.temp_dir = TemporaryDirectory()
-
-        database.DATA_FILE = (
-            Path(self.temp_dir.name) / "test_todos.db"
-        )
+        temp_dir = TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.addCleanup(setattr, database, "DATA_FILE", database.DATA_FILE)
+        database.DATA_FILE = Path(temp_dir.name) / "test_todos.db"
         database.create_database()
-
-    def tearDown(self):
-        database.DATA_FILE = self.original_data_file
-        self.temp_dir.cleanup()
 
     def test_deadline_is_normalized_on_add_and_update(self):
         todo = database.add_todo("日期测试", "2026-9-4")
@@ -418,5 +416,115 @@ class DatabaseTests(unittest.TestCase):
             database.get_todo_stats(),
             {"total": 0, "pending": 0, "completed": 0}
         )
+
+    def _get_request_records(self):
+        with closing(database.get_connection()) as conn, closing(conn.cursor()) as cursor:
+            cursor.execute(
+                """
+                SELECT request_id, content, deadline, todo_id
+                FROM request_todos
+                """
+            )
+            return [dict(row) for row in cursor.fetchall()]
+
+    def test_add_todo_rollback(self):
+        with closing(database.get_connection()) as conn, closing(conn.cursor()) as cursor:
+            cursor.execute(
+                """
+                CREATE TRIGGER block_writes
+                BEFORE INSERT ON request_todos
+                BEGIN
+                    SELECT RAISE(ABORT, 'Writes are blocked.');
+                END;
+                """
+            )
+            conn.commit()
+
+        request_id = UUID("550e8400-e29b-41d4-a716-446655440001")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "Writes are blocked"):
+            database.add_todo("日期测试", "2026-9-4", request_id)
+        self.assertEqual(database.get_todos(), [])
+        self.assertEqual(self._get_request_records(), [])
+
+    def _run_concurrent_adds(self, deadline_a):
+        request_id = UUID("550e8400-e29b-41d4-a716-446655440001")
+        thread_b = current_thread()
+        a_ready = Event()
+        b_committed = Event()
+        original_get_connection = database.get_connection
+
+        class CursorWrapper:
+            def __init__(self, cursor):
+                self.cursor = cursor
+
+            def execute(self, sql, params=()):
+                # A 查不到请求记录后停在首次写入前，让 B 先提交。
+                if current_thread() is not thread_b and "INSERT INTO todos" in sql:
+                    a_ready.set()
+                    if not b_committed.wait(timeout=5):
+                        raise TimeoutError("请求 A 等待请求 B 提交超时")
+                return self.cursor.execute(sql, params)
+
+            def __getattr__(self, name):
+                return getattr(self.cursor, name)
+
+        class ConnectionWrapper:
+            def __init__(self):
+                self.conn = original_get_connection()
+
+            def cursor(self):
+                return CursorWrapper(self.conn.cursor())
+
+            def commit(self):
+                self.conn.commit()
+                if current_thread() is thread_b:
+                    b_committed.set()
+
+            def __getattr__(self, name):
+                return getattr(self.conn, name)
+
+        with patch("database.get_connection", new=ConnectionWrapper):
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future_a = executor.submit(database.add_todo, "测试", deadline_a, request_id)
+                # A 提前退出时也唤醒主线程，避免超时掩盖原始异常。
+                future_a.add_done_callback(lambda _: a_ready.set())
+                if not a_ready.wait(timeout=5):
+                    raise TimeoutError("请求 B 等待请求 A 准备就绪超时")
+                if future_a.done():
+                    future_a.result()
+                    self.fail("请求 A 未等待请求 B 提交就已返回")
+                result_b = database.add_todo("测试", "2026-02-15", request_id)
+
+        return future_a, result_b
+
+    def _assert_only_request_b_persisted(self, result_b):
+        expected = {
+            "id": 1,
+            "content": "测试",
+            "status": "未完成",
+            "deadline": "2026-02-15",
+        }
+        self.assertEqual(result_b, expected)
+        self.assertEqual(database.get_todos(), [expected])
+        expected_request = {
+            "request_id": "550e8400-e29b-41d4-a716-446655440001",
+            "content": "测试",
+            "deadline": "2026-02-15",
+            "todo_id": 1,
+        }
+        self.assertEqual(self._get_request_records(), [expected_request])
+
+    def test_concurrent_request_id_with_same_parameters_creates_one_todo(self):
+        future_a, result_b = self._run_concurrent_adds(deadline_a="2026-02-15")
+        self.assertEqual(future_a.result(), result_b)
+        self._assert_only_request_b_persisted(result_b)
+
+    def test_concurrent_request_id_with_different_deadlines(self):
+        future_a, result_b = self._run_concurrent_adds(deadline_a="2026-02-16")
+        with self.assertRaises(database.RequestIdConflictError):
+            future_a.result()
+        self._assert_only_request_b_persisted(result_b)
+
+
 if __name__ == "__main__":
     unittest.main()
