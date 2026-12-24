@@ -221,7 +221,7 @@
             const list = document.getElementById("todo-list");
 
             refreshButton.disabled = true;
-            statusFilter.disabled = true; 
+            statusFilter.disabled = true;
             message.textContent = "正在加载……";
 
             try {
@@ -344,10 +344,12 @@
 
                 message.textContent =
                     todos.length === 0 ? "暂无待办事项" : `共 ${todos.length} 条待办`;
+                return true;
             } catch (error) {
                 message.textContent = "加载失败，请检查服务是否正常运行。";
                 console.error(error);
                 list.replaceChildren();
+                return false;
             } finally {
                 refreshButton.disabled = false;
                 statusFilter.disabled = false;
@@ -403,7 +405,11 @@
                 addMessage.textContent = `添加成功：${result.content}`;
                 addForm.reset();
                 pendingRequest = null;
-                await loadTodos();
+
+                const todosLoaded = await loadTodos();
+                if (todosLoaded === false) {
+                    addMessage.textContent = `添加成功：${result.content}。如列表未更新，请点击「刷新待办」，无需重复添加。`;
+                }
             } catch (error) {
                 addMessage.textContent = `添加失败：${error.message}`;
                 console.error(error);
