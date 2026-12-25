@@ -173,10 +173,19 @@
                     }),
                 });
                 const data = await response.json();
+                let todosLoaded;
                 if (data.todos_changed === true) {
-                    await loadTodos();
+                    todosLoaded = await loadTodos();
                 }
                 if (!response.ok) {
+                    if (response.status === 502 && data.todos_changed === true) {
+                        const notice = todosLoaded
+                            ? "模型请求失败，但待办数据已发生变化。请先核对待办列表，避免重复操作。"
+                            : "模型请求失败，待办数据已发生变化，但列表刷新失败。请点击「刷新待办」核对结果，避免重复操作。";
+                        appendChatEntry("提示", notice);
+                        return;
+                    }
+
                     appendChatEntry("提示", typeof data.detail === "string" ? data.detail : "聊天请求失败。");
                     return;
                 }

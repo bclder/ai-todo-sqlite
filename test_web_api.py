@@ -1,14 +1,17 @@
+import json
 import unittest
-from fastapi.testclient import TestClient
-from web_api import app, trim_chat_history,get_chat_messages
-from unittest.mock import patch
-from types import SimpleNamespace
-from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
-from tempfile import TemporaryDirectory
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
 import database
+from web_api import app, get_chat_messages, trim_chat_history
 
 
 class WebApiTests(unittest.TestCase):
@@ -723,3 +726,49 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(records_1, expected_records_1)
         self.assertCountEqual(records_2, expected_records_2)
         self.assertCountEqual(records_3, expected_records_2)
+
+    def test_chat_returns_502_and_preserves_todo_after_model_timeout(self):
+        arguments = json.dumps({
+            "content": "核对物料表",
+            "deadline": "2027-03-01"
+        })
+
+        tool_call = SimpleNamespace(
+            id="call_001",
+            function=SimpleNamespace(
+                name="add_todo",
+                arguments=arguments
+            )
+        )
+
+        message = SimpleNamespace(tool_calls=[tool_call])
+        first_response = SimpleNamespace(
+            choices=[SimpleNamespace(message=message)]
+        )
+
+        with patch("web_api.create_client") as fake_create_client:
+            model = fake_create_client.return_value.chat.completions.create
+            model.side_effect = [
+                first_response,
+                TimeoutError("模拟第二次模型请求超时"),
+            ]
+
+            with TestClient(app) as client:
+                response = client.post("/chat", json={"question": "添加待办"})
+
+        expected = {
+            "content": "核对物料表",
+            "deadline": "2027-03-01",
+            "status": "未完成",
+            "id": 1,
+        }
+
+        data = response.json()
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIs(data["todos_changed"], True)
+        self.assertEqual(data["detail"], "模型请求失败，请稍后再试。")
+        self.assertEqual(fake_create_client.call_count, 1)
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(database.get_todos(), [expected])
+        self.assertEqual(self._get_request_records(), [])
