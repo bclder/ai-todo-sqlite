@@ -772,3 +772,21 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(model.call_count, 2)
         self.assertEqual(database.get_todos(), [expected])
         self.assertEqual(self._get_request_records(), [])
+
+    def test_chat_returns_502_when_first_model_request_times_out(self):
+        with patch("web_api.create_client") as fake_create_client:
+            model = fake_create_client.return_value.chat.completions.create
+            model.side_effect = TimeoutError("模拟首次模型请求超时")
+
+            with TestClient(app) as client:
+                response = client.post("/chat", json={"question": "添加待办"})
+
+        data = response.json()
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIs(data["todos_changed"], False)
+        self.assertEqual(data["detail"], "模型请求失败，请稍后再试。")
+        self.assertEqual(fake_create_client.call_count, 1)
+        self.assertEqual(model.call_count, 1)
+        self.assertEqual(database.get_todos(), [])
+        self.assertEqual(self._get_request_records(), [])
