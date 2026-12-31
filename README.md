@@ -50,10 +50,9 @@
 
 - `test_database.py`：数据库功能自动化测试
 
+# 本地部署运行
 
 ## 安装依赖
-
-
 
 ```bat
 
@@ -99,21 +98,21 @@ python -m unittest -v
 
 测试使用临时数据库，不会修改本地的 `todos.db`。
 
-## 项目Docker部署
+# 项目Docker部署
 
-### 环境准备：
+## 环境准备：
 
 Docker Desktop (参考版本号: 4.103.0;引擎版本: 29.10.2)
 
 WSL (参考版本: 3.0.5.0)
 
-**如何验证:**
+### 如何验证:
 
 终端分别输入 docker version;wsl --version查看版本
 
 注意docker version应当显示Client和Server两个部分
 
-### 构建镜像：
+## 构建镜像：
 
 安装git如果本机没有的话：
 
@@ -127,7 +126,6 @@ winget install --id Git.Git -e --source winget
 git --version
 ```
 
-
 先把项目完整放置于希望构建镜像位置，打开终端切换到该位置目录，示例：
 
 ```powershell
@@ -138,13 +136,15 @@ git clone https://github.com/bclder/ai-todo-sqlite "$env:USERPROFILE\ai-todo-sql
 cd "$env:USERPROFILE\ai-todo-sqlite"
 ```
 
+若Git无法正常使用，可用通过GitHub 的 Code → Download ZIP 下载源码、解压并进入包含 Dockerfile 的目录，此时可以跳过前面的git clone和cd,此时cd应切换到解压源码的文件位置
+
 输入
 
 ```powershell
 docker build -t ai-todo:v3 .
 ```
 
-### 启动服务：
+## 启动服务：
 
 第一次使用时：打开终端，输入:
 
@@ -155,15 +155,21 @@ New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\docker-test"
 
 **注意初次部署应当提前创建该文件夹，如已有同名文件夹且内部已有文件应当修改位置；后续启动服务必须继续使用相同的目录，才能读取原有数据，勿对该文件夹内文件随意修改，否则可能导致数据丢失**
 
-启动示例：
+**启动示例：**
 ```powershell
 docker run --rm -p 127.0.0.1:8001:8000 -e TODO_DB_PATH=/app/db/todos.db --mount "type=bind,source=$env:USERPROFILE\docker-test,target=/app/db" ai-todo:v3 python -m uvicorn web_api:app --host 0.0.0.0 --port 8000
 ```
-其中
 
+其中
+```
 127.0.0.1:8001=宿主机 IP 地址:端口;
 
 $env:USERPROFILE\docker-test=挂载位置/数据库位置；
+```
+
+端口8001若被占用，可以自行修改，如8002
+
+**注意此时浏览器访问地址也需要改为 [127.0.0.1:8002](http://127.0.0.1:8002)**
 
 可根据需求自行填写，示例仅供参考
 
@@ -177,8 +183,25 @@ $env:USERPROFILE\docker-test=挂载位置/数据库位置；
 
 可以任意创建成功一个待办，供之后测试数据持久化使用
 
-### 停止服务：
+## 停止服务：
 
 在终端摁Ctrl+c即可停止服务，示例代码会在关闭后自动删除容器
 
 再次输入之前输入的创建容器指令以重启启动服务，回到原宿主机地址，刷新网页查看待办是否被保留，在开发者工具处检查/todos执行情况
+
+## 如何接入llm以使用完整功能：
+
+终端输入
+
+```powershell
+$env:DEEPSEEK_API_KEY = "example_key"
+```
+
+其中example_key应该被API Key替换，**注意保护账户隐私财产安全**
+
+
+随后在同一个 PowerShell 窗口中运行启动命令，并在镜像名称 ai-todo:v3 之前添加 -e DEEPSEEK_API_KEY 参数。
+
+随后能在网页端下方聊天框调用llm，使用ai助手功能
+
+**本模块主要用于启动ai助手功能，非项目底层配置，若不配置API Key，则仅网页版的普通待办功能可以在没有 API Key 的情况下使用。**
