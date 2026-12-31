@@ -93,9 +93,92 @@ python main.py
 
 项目使用 Python 标准库中的 `unittest` 进行数据库自动化测试。
 
-```bat
+```powershell
 python -m unittest -v
 ```
 
 测试使用临时数据库，不会修改本地的 `todos.db`。
 
+## 项目Docker部署
+
+### 环境准备：
+
+Docker Desktop (参考版本号: 4.103.0;引擎版本: 29.10.2)
+
+WSL (参考版本: 3.0.5.0)
+
+**如何验证:**
+
+终端分别输入 docker version;wsl --version查看版本
+
+注意docker version应当显示Client和Server两个部分
+
+### 构建镜像：
+
+安装git如果本机没有的话：
+
+```powershell
+winget install --id Git.Git -e --source winget
+```
+
+检查是否已经拥有git:
+
+```powershell
+git --version
+```
+
+
+先把项目完整放置于希望构建镜像位置，打开终端切换到该位置目录，示例：
+
+```powershell
+git clone https://github.com/bclder/ai-todo-sqlite "$env:USERPROFILE\ai-todo-sqlite"
+```
+
+```powershell
+cd "$env:USERPROFILE\ai-todo-sqlite"
+```
+
+输入
+
+```powershell
+docker build -t ai-todo:v3 .
+```
+
+### 启动服务：
+
+第一次使用时：打开终端，输入:
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\docker-test"
+```
+创建示例挂载文件夹
+
+**注意初次部署应当提前创建该文件夹，如已有同名文件夹且内部已有文件应当修改位置；后续启动服务必须继续使用相同的目录，才能读取原有数据，勿对该文件夹内文件随意修改，否则可能导致数据丢失**
+
+启动示例：
+```powershell
+docker run --rm -p 127.0.0.1:8001:8000 -e TODO_DB_PATH=/app/db/todos.db --mount "type=bind,source=$env:USERPROFILE\docker-test,target=/app/db" ai-todo:v3 python -m uvicorn web_api:app --host 0.0.0.0 --port 8000
+```
+其中
+
+127.0.0.1:8001=宿主机 IP 地址:端口;
+
+$env:USERPROFILE\docker-test=挂载位置/数据库位置；
+
+可根据需求自行填写，示例仅供参考
+
+### 验证运行结果：如何确认网页、接口及数据持久化正常。
+
+输入[127.0.0.1:8001/health](http://127.0.0.1:8001/health)搜索，网页应当显示{"status":"ok"}
+
+打开网页地址栏输入[127.0.0.1:8001](http://127.0.0.1:8001)搜索，应该正常显示项目对应网页内容
+
+摁f12打开开发者工具，点击network,刷新网页，应该能看到/todos请求，并收到后端返回状态码200
+
+可以任意创建成功一个待办，供之后测试数据持久化使用
+
+### 停止服务：
+
+在终端摁Ctrl+c即可停止服务，示例代码会在关闭后自动删除容器
+
+再次输入之前输入的创建容器指令以重启启动服务，回到原宿主机地址，刷新网页查看待办是否被保留，在开发者工具处检查/todos执行情况

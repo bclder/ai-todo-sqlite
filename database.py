@@ -1,4 +1,5 @@
 import sqlite3
+import os
 from pathlib import Path
 from datetime import date, datetime
 
@@ -7,7 +8,7 @@ class RequestIdConflictError(Exception):
     pass
 
 
-DATA_FILE = Path(__file__).with_name("todos.db")
+DATA_FILE = Path(os.getenv("TODO_DB_PATH", Path(__file__).with_name("todos.db")))
 def _validate_content(content):
     if not isinstance(content, str) or not content.strip():
         raise ValueError("待办内容不能为空")
