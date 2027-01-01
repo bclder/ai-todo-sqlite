@@ -1,5 +1,6 @@
 import json
 import unittest
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -790,3 +791,15 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(model.call_count, 1)
         self.assertEqual(database.get_todos(), [])
         self.assertEqual(self._get_request_records(), [])
+
+    def test_chat_returns_503_when_api_key_is_missing(self):
+        with patch.dict(os.environ):
+            os.environ.pop("DEEPSEEK_API_KEY", None)
+
+            with TestClient(app) as client:
+                response = client.post("/chat", json={"question": "添加待办"})
+
+        data = response.json()
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(data["detail"], "聊天服务未配置")
